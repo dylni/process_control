@@ -4,8 +4,8 @@ use std::fmt::Formatter;
 use std::io;
 use std::process::ChildStdout;
 
-use crate::imp;
 use crate::PipeFilter as Filter;
+use crate::imp;
 
 pub(super) struct FilterWrapper(Box<dyn Filter>);
 

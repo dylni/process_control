@@ -63,16 +63,12 @@ if_memory_limit! {
         );
     }
 
-    #[cfg(windows)]
     macro_rules! memory_limit_0_result {
         () => {
-            Some(1)
-        };
-    }
-    #[cfg(not(windows))]
-    macro_rules! memory_limit_0_result {
-        () => {
-            _
+            cfg_select! {
+                windows => Some(1),
+                _ => _,
+            }
         };
     }
 

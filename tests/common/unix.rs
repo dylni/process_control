@@ -2,8 +2,8 @@ use std::io;
 use std::os::raw::c_int;
 use std::process::Child;
 
-use libc::pid_t;
 use libc::ESRCH;
+use libc::pid_t;
 
 fn check_syscall(result: c_int) -> io::Result<()> {
     if result >= 0 {

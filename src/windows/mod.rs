@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::io;
 use std::iter::FusedIterator;
 use std::num::NonZeroU32;
@@ -8,7 +9,6 @@ use std::ptr;
 use std::time::Duration;
 use std::time::Instant;
 
-use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
 use windows_sys::Win32::Foundation::HANDLE;
@@ -17,15 +17,16 @@ use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
 use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
 use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
-use windows_sys::Win32::System::JobObjects::JobObjectExtendedLimitInformation;
-use windows_sys::Win32::System::JobObjects::SetInformationJobObject;
+use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_JOB_MEMORY;
 use windows_sys::Win32::System::JobObjects::JOBOBJECT_BASIC_LIMIT_INFORMATION;
 use windows_sys::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
-use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_JOB_MEMORY;
+use windows_sys::Win32::System::JobObjects::JobObjectExtendedLimitInformation;
+use windows_sys::Win32::System::JobObjects::SetInformationJobObject;
 use windows_sys::Win32::System::Threading::GetExitCodeProcess;
-use windows_sys::Win32::System::Threading::WaitForSingleObject;
 use windows_sys::Win32::System::Threading::INFINITE;
 use windows_sys::Win32::System::Threading::IO_COUNTERS;
+use windows_sys::Win32::System::Threading::WaitForSingleObject;
+use windows_sys::core::BOOL;
 
 use super::WaitResult;
 
@@ -34,22 +35,6 @@ pub(super) use exit_status::ExitStatus;
 
 mod read;
 pub(super) use read::read2;
-
-macro_rules! assert_matches {
-    ( $result:expr , $expected_result:pat ) => {{
-        let result = $result;
-        #[expect(clippy::redundant_pattern_matching)]
-        if !matches!(result, $expected_result) {
-            panic!(
-                "assertion failed: `(left matches right)`
-  left: `{:?}`
- right: `{:?}`",
-                result,
-                stringify!($expected_result),
-            );
-        }
-    }};
-}
 
 pub(super) type OwnedFd = OwnedHandle;
 

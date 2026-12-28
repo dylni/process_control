@@ -34,13 +34,13 @@ use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Foundation::TRUE;
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::Storage::FileSystem::ReadFile;
-use windows_sys::Win32::System::Threading::CreateEventW;
-use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
-use windows_sys::Win32::System::Threading::INFINITE;
 use windows_sys::Win32::System::IO::CancelIo;
 use windows_sys::Win32::System::IO::GetOverlappedResult;
 use windows_sys::Win32::System::IO::OVERLAPPED;
 use windows_sys::Win32::System::IO::OVERLAPPED_0;
+use windows_sys::Win32::System::Threading::CreateEventW;
+use windows_sys::Win32::System::Threading::INFINITE;
+use windows_sys::Win32::System::Threading::WaitForMultipleObjects;
 
 use crate::control::Pipe;
 

@@ -9,8 +9,8 @@ use process_control::Control;
 
 #[macro_use]
 mod common;
-use common::Limit;
 use common::LONG_TIME_LIMIT;
+use common::Limit;
 
 #[test]
 fn test_stdin() {

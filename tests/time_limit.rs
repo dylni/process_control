@@ -5,10 +5,10 @@ use std::time::Duration;
 
 #[macro_use]
 mod common;
-use common::Limit;
-use common::Spawn;
 use common::LONG_TIME_LIMIT;
+use common::Limit;
 use common::SHORT_TIME_LIMIT;
+use common::Spawn;
 
 struct FinishedCommand(Command);
 

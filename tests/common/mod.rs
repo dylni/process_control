@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 #![allow(unused_macros)]
 
+use std::assert_matches;
 use std::io;
 use std::process::Child;
 use std::process::Command;
@@ -23,21 +24,6 @@ pub(super) const LONG_TIME_LIMIT: Duration = Duration::from_secs(5);
 #[attr_alias::eval]
 #[attr_alias(memory_limit)]
 pub(super) const MEMORY_LIMIT: usize = 104_857_600;
-
-macro_rules! assert_matches {
-    ( $result:expr , $($token:tt)* ) => {{
-        let result = $result;
-        if !matches!(result, $($token)*) {
-            panic!(
-                "assertion failed: `(left matches right)`
-  left: `{:?}`
- right: `{:?}`",
-                result,
-                stringify!($($token)*),
-            );
-        }
-    }};
-}
 
 pub(super) trait Spawn {
     fn spawn(&mut self) -> io::Result<Child>;

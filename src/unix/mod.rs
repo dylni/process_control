@@ -129,15 +129,17 @@ impl<'a> Process<'a> {
         resource: LimitResource,
         limit: usize,
     ) -> io::Result<()> {
-        #[cfg(target_pointer_width = "32")]
-        type PointerWidth = u32;
-        #[cfg(target_pointer_width = "64")]
-        type PointerWidth = u64;
-        #[cfg(not(any(
-            target_pointer_width = "32",
-            target_pointer_width = "64",
-        )))]
-        compile_error!("unsupported pointer width");
+        cfg_select! {
+            target_pointer_width = "32" => {
+                type PointerWidth = u32;
+            }
+            target_pointer_width = "64" => {
+                type PointerWidth = u64;
+            }
+            _ => {
+                compile_error!("unsupported pointer width");
+            }
+        }
 
         let limit = PointerWidth::try_from(limit)
             .expect("`usize` too large for pointer width")

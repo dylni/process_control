@@ -20,12 +20,12 @@ use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::fd::RawFd;
 
-use libc::fcntl;
-use libc::pollfd;
 use libc::F_GETFL;
 use libc::F_SETFL;
 use libc::O_NONBLOCK;
 use libc::POLLIN;
+use libc::fcntl;
+use libc::pollfd;
 
 use crate::control::Pipe;
 

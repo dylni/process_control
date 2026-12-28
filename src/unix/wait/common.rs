@@ -8,10 +8,14 @@ use std::sync::Arc;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-#[cfg(feature = "parking_lot")]
-use parking_lot as sync;
-#[cfg(not(feature = "parking_lot"))]
-use std::sync;
+cfg_select! {
+    feature = "parking_lot" => {
+        use parking_lot as sync;
+    }
+    _ => {
+        use std::sync;
+    }
+}
 
 use sync::Mutex;
 

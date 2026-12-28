@@ -3,12 +3,12 @@ use std::process::Child;
 use std::thread;
 use std::time::Duration;
 
-use super::imp;
 use super::Control;
 use super::ExitStatus;
 use super::Output;
 use super::PipeFilter;
 use super::WaitResult;
+use super::imp;
 
 mod pipe;
 pub(super) use pipe::Pipe;
@@ -200,10 +200,11 @@ where
         // different process to be terminated.
         if self.terminate_for_timeout && !matches!(result, Ok(Some(_))) {
             let next_result = process.kill().and_then(|()| process.wait());
-            if self.strict_errors && result.is_ok() {
-                if let Err(error) = next_result {
-                    result = Err(error);
-                }
+            if self.strict_errors
+                && result.is_ok()
+                && let Err(error) = next_result
+            {
+                result = Err(error);
             }
         }
 
