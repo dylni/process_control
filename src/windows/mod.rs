@@ -18,6 +18,7 @@ use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
 use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
 use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
 use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_JOB_MEMORY;
+use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 use windows_sys::Win32::System::JobObjects::JOBOBJECT_BASIC_LIMIT_INFORMATION;
 use windows_sys::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
 use windows_sys::Win32::System::JobObjects::JobObjectExtendedLimitInformation;
@@ -28,6 +29,8 @@ use windows_sys::Win32::System::Threading::IO_COUNTERS;
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 use windows_sys::core::BOOL;
 
+use super::ProcessOptions;
+use super::TerminationBehavior;
 use super::WaitResult;
 
 mod exit_status;
@@ -69,7 +72,9 @@ impl RawHandle {
 struct JobHandle(Option<RawHandle>);
 
 impl JobHandle {
-    fn init(&mut self) -> io::Result<&RawHandle> {
+    fn open(&mut self) -> io::Result<&RawHandle> {
+        // This method has exclusive access to [self], so concurrent access to
+        // this handle is not possible.
         assert_matches!(&self.0, None);
 
         let handle = unsafe { CreateJobObjectW(ptr::null(), ptr::null_mut()) };
@@ -80,7 +85,7 @@ impl JobHandle {
         Ok(self.0.insert(RawHandle(handle)))
     }
 
-    fn close(&mut self) -> io::Result<()> {
+    fn close_mut(&mut self) -> io::Result<()> {
         if let Some(handle) = self.0.take() {
             check_syscall(unsafe { CloseHandle(handle.0) })?;
         }
@@ -90,7 +95,7 @@ impl JobHandle {
 
 impl Drop for JobHandle {
     fn drop(&mut self) {
-        let _ = self.close();
+        let _ = self.close_mut();
     }
 }
 
@@ -138,6 +143,7 @@ pub(super) struct Process<'a> {
     inner: &'a mut Child,
     handle: RawHandle,
     job_handle: JobHandle,
+    terminate_on_drop: bool,
 }
 
 impl<'a> Process<'a> {
@@ -146,6 +152,7 @@ impl<'a> Process<'a> {
             handle: RawHandle::new(process),
             inner: process,
             job_handle: JobHandle(None),
+            terminate_on_drop: false,
         }
     }
 
@@ -157,16 +164,35 @@ impl<'a> Process<'a> {
         Ok(exit_code)
     }
 
-    pub(super) fn set_memory_limit(&mut self, limit: usize) -> io::Result<()> {
-        self.job_handle.close()?;
+    pub(super) fn set_options(
+        &mut self,
+        options: &ProcessOptions,
+    ) -> io::Result<()> {
+        let mut limit_flags = 0;
+        if options.memory_limit.is_some() {
+            limit_flags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+        }
+        if let Some(termination_behavior) = options.termination_behavior {
+            match termination_behavior {
+                TerminationBehavior::ForceRoot => {
+                    self.terminate_on_drop = true;
+                }
+                TerminationBehavior::ForceTree => {
+                    limit_flags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                }
+            }
+        }
+        if limit_flags == 0 {
+            return Ok(());
+        }
 
-        let job_handle = self.job_handle.init()?;
+        let job_handle = self.job_handle.open()?;
         let job_information: *const _ =
             &JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
                 BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
                     PerProcessUserTimeLimit: 0,
                     PerJobUserTimeLimit: 0,
-                    LimitFlags: JOB_OBJECT_LIMIT_JOB_MEMORY,
+                    LimitFlags: limit_flags,
                     MinimumWorkingSetSize: 0,
                     MaximumWorkingSetSize: 0,
                     ActiveProcessLimit: 0,
@@ -183,7 +209,7 @@ impl<'a> Process<'a> {
                     OtherTransferCount: 0,
                 },
                 ProcessMemoryLimit: 0,
-                JobMemoryLimit: limit,
+                JobMemoryLimit: options.memory_limit.unwrap_or(0),
                 PeakProcessMemoryUsed: 0,
                 PeakJobMemoryUsed: 0,
             };
@@ -231,5 +257,23 @@ impl<'a> Process<'a> {
             }
         }
         Ok(None)
+    }
+
+    fn close_mut(&mut self) -> io::Result<()> {
+        if self.terminate_on_drop {
+            self.inner.kill()?;
+        }
+        self.job_handle.close_mut()?;
+        Ok(())
+    }
+
+    pub(super) fn close(mut self) -> io::Result<()> {
+        self.close_mut()
+    }
+}
+
+impl Drop for Process<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_mut();
     }
 }

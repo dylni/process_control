@@ -137,6 +137,37 @@ macro_rules! unix_method {
     };
 }
 
+/// Termination types available for configuration with
+/// [`Control::termination_behavior`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum TerminationBehavior {
+    /// Only the process itself is explicitly terminated, which typically
+    /// leaves its children running.
+    ///
+    /// This is the default behavior.
+    ForceRoot,
+
+    /// The process and all of its children are terminated. This behavior is
+    /// cleaner in avoiding abandoned processes.
+    ///
+    /// # Implementation
+    ///
+    /// Currently, this behavior also causes the process to be terminated if
+    /// the process that called [`Control::wait`] is terminated. This is
+    /// usually preferable but may be surprising. Some platforms may behave
+    /// differently, so this point is not guaranteed.
+    ForceTree,
+}
+
+#[attr_alias::eval]
+#[derive(Debug)]
+struct ProcessOptions {
+    #[attr_alias(memory_limit)]
+    memory_limit: Option<usize>,
+    termination_behavior: Option<TerminationBehavior>,
+}
+
 /// Equivalent to [`process::ExitStatus`] but allows for greater accuracy.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[must_use]
@@ -472,8 +503,18 @@ pub trait Control: private::Sealed {
     ///
     /// Process identifier reuse by the system will be mitigated. There should
     /// never be a scenario that causes an unintended process to be terminated.
+    ///
+    /// To control how the process is terminated, use [`termination_behavior`].
+    ///
+    /// [`termination_behavior`]: Self::termination_behavior
     #[must_use]
     fn terminate_for_timeout(self) -> Self;
+
+    /// Sets the type of termination employed by [`terminate_for_timeout`].
+    ///
+    /// [`terminate_for_timeout`]: Self::terminate_for_timeout
+    #[must_use]
+    fn termination_behavior(self, behavior: TerminationBehavior) -> Self;
 
     /// Calls a filter function for each write to [stdout].
     ///

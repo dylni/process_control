@@ -7,18 +7,19 @@ use super::Control;
 use super::ExitStatus;
 use super::Output;
 use super::PipeFilter;
+use super::ProcessOptions;
+use super::TerminationBehavior;
 use super::WaitResult;
 use super::imp;
 
 mod pipe;
 pub(super) use pipe::Pipe;
 
-#[attr_alias::eval]
 #[derive(Debug)]
 struct Options {
-    #[attr_alias(memory_limit)]
-    memory_limit: Option<usize>,
+    process: ProcessOptions,
     time_limit: Option<Duration>,
+    strict_errors: bool,
     stdout_filter: Option<pipe::FilterWrapper>,
     stderr_filter: Option<pipe::FilterWrapper>,
 }
@@ -32,7 +33,6 @@ pub(super) trait Process {
     fn run_wait(&mut self, options: Options) -> WaitResult<Self::Result>;
 }
 
-#[attr_alias::eval]
 impl Process for &mut Child {
     type Result = ExitStatus;
 
@@ -40,6 +40,7 @@ impl Process for &mut Child {
         self
     }
 
+    #[expect(private_interfaces)]
     fn run_wait(&mut self, options: Options) -> WaitResult<Self::Result> {
         let result = self.try_wait();
         if let Ok(Some(exit_status)) = result {
@@ -47,11 +48,19 @@ impl Process for &mut Child {
         }
 
         let mut handle = imp::Process::new(self);
-        #[attr_alias(memory_limit)]
-        if let Some(memory_limit) = options.memory_limit {
-            handle.set_memory_limit(memory_limit)?;
+        handle.set_options(&options.process)?;
+        let result = handle.wait(options.time_limit);
+
+        let mut next_result = handle.close();
+        if options.process.termination_behavior.is_some() {
+            next_result = next_result.and_then(|()| self.wait().map(|_| ()));
         }
-        let result = handle.wait(options.time_limit)?;
+
+        let result = result?;
+        if options.strict_errors {
+            next_result?;
+        }
+
         result
             .map(|result| {
                 self.try_wait().map(|std_result| {
@@ -109,7 +118,6 @@ where
 {
     process: P,
     options: Options,
-    strict_errors: bool,
     terminate_for_timeout: bool,
 }
 
@@ -122,13 +130,16 @@ where
         Self {
             process,
             options: Options {
-                #[attr_alias(memory_limit)]
-                memory_limit: None,
+                process: ProcessOptions {
+                    #[attr_alias(memory_limit)]
+                    memory_limit: None,
+                    termination_behavior: Some(TerminationBehavior::ForceRoot),
+                },
                 time_limit: None,
                 stdout_filter: None,
                 stderr_filter: None,
+                strict_errors: false,
             },
-            strict_errors: false,
             terminate_for_timeout: false,
         }
     }
@@ -144,7 +155,7 @@ where
     #[attr_alias(memory_limit, cfg(any(doc, *)))]
     #[inline]
     fn memory_limit(mut self, limit: usize) -> Self {
-        self.options.memory_limit = Some(limit);
+        self.options.process.memory_limit = Some(limit);
         self
     }
 
@@ -156,13 +167,19 @@ where
 
     #[inline]
     fn strict_errors(mut self) -> Self {
-        self.strict_errors = true;
+        self.options.strict_errors = true;
         self
     }
 
     #[inline]
     fn terminate_for_timeout(mut self) -> Self {
         self.terminate_for_timeout = true;
+        self
+    }
+
+    #[inline]
+    fn termination_behavior(mut self, behavior: TerminationBehavior) -> Self {
+        self.options.process.termination_behavior = Some(behavior);
         self
     }
 
@@ -193,21 +210,9 @@ where
     #[inline]
     fn wait(mut self) -> WaitResult<Self::Result> {
         let _ = self.process.get().stdin.take();
-        let mut result = self.process.run_wait(self.options);
-
-        let process = self.process.get();
-        // If the process exited normally, identifier reuse might cause a
-        // different process to be terminated.
-        if self.terminate_for_timeout && !matches!(result, Ok(Some(_))) {
-            let next_result = process.kill().and_then(|()| process.wait());
-            if self.strict_errors
-                && result.is_ok()
-                && let Err(error) = next_result
-            {
-                result = Err(error);
-            }
+        if !self.terminate_for_timeout {
+            self.options.process.termination_behavior = None;
         }
-
-        result
+        self.process.run_wait(self.options)
     }
 }
