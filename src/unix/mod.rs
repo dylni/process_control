@@ -1,13 +1,24 @@
+use std::assert_matches;
+use std::ffi::CString;
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use std::fs;
+use std::fs::OpenOptions;
 use std::io;
-use std::marker::PhantomData;
+use std::io::Write;
 pub(super) use std::os::fd::OwnedFd;
 use std::os::raw::c_int;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::process::Child;
 use std::time::Duration;
 
 #[cfg(all(target_env = "gnu", target_os = "linux"))]
 use libc::__rlimit_resource_t;
 
+use super::ProcessOptions;
+use super::TerminationBehavior;
 use super::WaitResult;
 
 macro_rules! if_waitid {
@@ -101,14 +112,78 @@ impl RawPid {
     }
 }
 
+#[derive(Debug)]
+struct ControlGroup {
+    dir: PathBuf,
+    delete_on_drop: bool,
+}
+
+impl ControlGroup {
+    fn root() -> io::Result<Self> {
+        let mut dir = OsStr::new("/sys/fs/cgroup/").to_os_string();
+
+        dir.push(OsStr::from_bytes(
+            fs::read("/proc/self/cgroup")?
+                .split(|&x| x == b'\n')
+                .find_map(|x| x.strip_prefix(b"0::/"))
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "cgroup v2 not available",
+                    )
+                })?,
+        ));
+
+        Ok(Self {
+            dir: dir.into(),
+            delete_on_drop: false,
+        })
+    }
+
+    fn create(&self) -> io::Result<Self> {
+        let dir = self.dir.join("process_control-XXXXXX");
+        let mut dir = CString::new(dir.as_os_str().as_bytes())?.into_raw();
+
+        dir = unsafe { libc::mkdtemp(dir) };
+        if dir.is_null() {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(Self {
+                dir: OsString::from_vec(unsafe {
+                    CString::from_raw(dir).into_bytes()
+                })
+                .into(),
+                delete_on_drop: true,
+            })
+        }
+    }
+
+    fn config(&self, name: &str, value: &str) -> io::Result<()> {
+        OpenOptions::new()
+            .write(true)
+            .open(self.dir.join(name))?
+            .write_all(value.as_bytes())
+    }
+}
+
+impl Drop for ControlGroup {
+    fn drop(&mut self) {
+        if self.delete_on_drop {
+            // The process may not have exited, even if terminated. This is
+            // also a best-effort attempt, which is why errors are ignored.
+            let _ = fs::remove_dir(&self.dir);
+        }
+    }
+}
+
 #[attr_alias::eval]
 #[derive(Debug)]
 pub(super) struct Process<'a> {
-    #[attr_alias(unix_waitid, cfg(not(*)))]
     inner: &'a mut Child,
     #[attr_alias(raw_pid)]
     pid: RawPid,
-    _marker: PhantomData<&'a ()>,
+    cgroup: Option<ControlGroup>,
+    terminate_on_drop: bool,
 }
 
 #[attr_alias::eval]
@@ -117,9 +192,9 @@ impl<'a> Process<'a> {
         Self {
             #[attr_alias(raw_pid)]
             pid: RawPid::new(process),
-            #[attr_alias(unix_waitid, cfg(not(*)))]
             inner: process,
-            _marker: PhantomData,
+            cgroup: None,
+            terminate_on_drop: false,
         }
     }
 
@@ -158,9 +233,36 @@ impl<'a> Process<'a> {
         })
     }
 
-    #[attr_alias(memory_limit)]
-    pub(super) fn set_memory_limit(&mut self, limit: usize) -> io::Result<()> {
-        self.set_limit(RLIMIT_AS, limit)
+    pub(super) fn set_options(
+        &mut self,
+        options: &ProcessOptions,
+    ) -> io::Result<()> {
+        // This method has exclusive access to [self], so concurrent access to
+        // this group is not possible.
+        assert_matches!(self.cgroup, None);
+
+        #[attr_alias(memory_limit)]
+        if let Some(memory_limit) = options.memory_limit {
+            self.set_limit(RLIMIT_AS, memory_limit)?;
+        }
+
+        if let Some(termination_behavior) = options.termination_behavior {
+            self.terminate_on_drop = true;
+            match termination_behavior {
+                TerminationBehavior::ForceRoot => {}
+                TerminationBehavior::ForceTree => {
+                    let cgroup = ControlGroup::root().and_then(|x| x.create());
+                    // This is temporary.
+                    if let Ok(cgroup) = cgroup {
+                        let cgroup = self.cgroup.insert(cgroup);
+                        cgroup
+                            .config("cgroup.procs", &self.pid.0.to_string())?;
+                    }
+                }
+            }
+        }
+
+        Ok(())
     }
 
     pub(super) fn wait(
@@ -168,5 +270,26 @@ impl<'a> Process<'a> {
         time_limit: Option<Duration>,
     ) -> WaitResult<ExitStatus> {
         wait::wait(self, time_limit)
+    }
+
+    fn close_mut(&mut self) -> io::Result<()> {
+        if self.terminate_on_drop {
+            if let Some(cgroup) = &self.cgroup {
+                cgroup.config("cgroup.kill", "1")?;
+            } else {
+                self.inner.kill()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn close(mut self) -> io::Result<()> {
+        self.close_mut()
+    }
+}
+
+impl Drop for Process<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_mut();
     }
 }

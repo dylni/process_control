@@ -7,10 +7,12 @@ use std::process::Child;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 use process_control::ChildExt;
 use process_control::Control;
 use process_control::ExitStatus;
+use process_control::TerminationBehavior;
 
 #[cfg_attr(unix, path = "unix.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -91,15 +93,42 @@ impl __Test {
                     #[allow(unused_mut)]
                     let mut process = options.command.spawn()?;
                     let handle = Handle::new(&process)?;
-                    options.wait(process.$method()).map(|x| x.ok_or(handle))
-                });
+
+                    let start = Instant::now();
+                    let result = options.wait(process.$method());
+                    if let Some(time_limit) = options.time_limit {
+                        assert!(
+                            start
+                                .elapsed()
+                                .saturating_sub(SHORT_TIME_LIMIT / 10)
+                                <= time_limit
+                        );
+                    }
+                    result.map(|x| x.ok_or(handle))
+                })
             };
         }
 
-        for strict_errors in [false, true] {
-            options.strict_errors = strict_errors;
-            run_one!(controlled);
-            run_one!(controlled_with_output);
+        macro_rules! run {
+            () => {{
+                run_one!(controlled);
+                run_one!(controlled_with_output);
+            }};
+        }
+
+        if options.terminating {
+            for strict_errors in [false, true] {
+                for termination_behavior in [
+                    TerminationBehavior::ForceRoot,
+                    TerminationBehavior::ForceTree,
+                ] {
+                    options.strict_errors = strict_errors;
+                    options.termination_behavior = termination_behavior;
+                    run!();
+                }
+            }
+        } else {
+            run!();
         }
     }
 
@@ -134,6 +163,7 @@ where
     memory_limit: usize,
     strict_errors: bool,
     terminating: bool,
+    termination_behavior: TerminationBehavior,
     time_limit: Option<Duration>,
 }
 
@@ -149,6 +179,7 @@ where
             memory_limit: MEMORY_LIMIT,
             strict_errors: false,
             terminating,
+            termination_behavior: TerminationBehavior::ForceRoot,
             time_limit: None,
         }
     }
@@ -168,6 +199,7 @@ where
         if self.terminating {
             control = control.terminate_for_timeout();
         }
+        control = control.termination_behavior(self.termination_behavior);
         if let Some(time_limit) = self.time_limit {
             control = control.time_limit(time_limit);
         }
