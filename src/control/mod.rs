@@ -28,7 +28,7 @@ pub(super) trait Process {
 
     fn get(&mut self) -> &mut Child;
 
-    #[allow(private_interfaces)]
+    #[expect(private_interfaces)]
     fn run_wait(&mut self, options: Options) -> WaitResult<Self::Result>;
 }
 
@@ -72,7 +72,7 @@ impl Process for Child {
         self
     }
 
-    #[allow(private_interfaces)]
+    #[expect(private_interfaces)]
     fn run_wait(&mut self, mut options: Options) -> WaitResult<Self::Result> {
         macro_rules! pipe {
             ( $pipe:ident , $filter:ident ) => {{

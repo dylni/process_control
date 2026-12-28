@@ -63,14 +63,6 @@ if_waitid! {
     use libc::id_t;
 }
 
-if_waitid! {
-    macro_rules! static_assert {
-        ( $condition:expr ) => {
-            const _: () = assert!($condition, "static assertion failed");
-        };
-    }
-}
-
 #[cfg(any(
     all(target_env = "musl", target_os = "linux"),
     target_os = "android",
@@ -147,10 +139,6 @@ impl<'a> Process<'a> {
         )))]
         compile_error!("unsupported pointer width");
 
-        #[cfg_attr(
-            not(target_os = "freebsd"),
-            allow(clippy::useless_conversion)
-        )]
         let limit = PointerWidth::try_from(limit)
             .expect("`usize` too large for pointer width")
             .into();

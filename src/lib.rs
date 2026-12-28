@@ -70,7 +70,7 @@
 //!         io::Error::new(io::ErrorKind::TimedOut, "Process timed out")
 //!     })?;
 //! assert!(output.status.success());
-//! assert_eq!(message.as_bytes(), &output.stdout[..message.len()]);
+//! assert_eq!(message.as_bytes(), output.stdout.trim_ascii_end());
 //! #
 //! # Ok::<_, io::Error>(())
 //! ```
@@ -99,6 +99,16 @@ use std::str;
 use std::time::Duration;
 
 mod control;
+
+#[attr_alias::eval]
+#[attr_alias(unix_waitid, cfg(any(*, windows)))]
+macro_rules! static_assert {
+    ( $condition:expr ) => {
+        const {
+            assert!($condition, "static assertion failed");
+        }
+    };
+}
 
 #[cfg_attr(unix, path = "unix/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]
@@ -269,11 +279,11 @@ impl Output {
     ///     .wait()?
     ///     .expect("process timed out");
     /// assert!(output.status.success());
-    /// assert_eq!(message.as_bytes(), &output.stdout[..message.len()]);
+    /// assert_eq!(message.as_bytes(), output.stdout.trim_ascii_end());
     ///
     /// let output = output.into_std_lossy();
     /// assert!(output.status.success());
-    /// assert_eq!(message.as_bytes(), &output.stdout[..message.len()]);
+    /// assert_eq!(message.as_bytes(), output.stdout.trim_ascii_end());
     /// #
     /// # Ok::<_, io::Error>(())
     /// ```
@@ -400,7 +410,7 @@ impl From<Output> for ExitStatus {
 ///     .wait()?
 ///     .expect("process timed out");
 /// assert!(output.status.success());
-/// assert_eq!(message.as_bytes(), &output.stdout[..message.len()]);
+/// assert_eq!(message.as_bytes(), output.stdout.trim_ascii_end());
 /// #
 /// # Ok::<_, io::Error>(())
 /// ```
@@ -586,7 +596,7 @@ pub trait ChildExt: private::Sealed {
     ///     .wait()?
     ///     .expect("process timed out");
     /// assert!(output.status.success());
-    /// assert_eq!(message.as_bytes(), &output.stdout[..message.len()]);
+    /// assert_eq!(message.as_bytes(), output.stdout.trim_ascii_end());
     /// #
     /// # Ok::<_, io::Error>(())
     /// ```

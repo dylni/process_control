@@ -13,7 +13,7 @@
 //!
 //!   <https://github.com/rust-lang/rust/blob/835ed0021e149cacb2d464cdbc35816b5d551c0e/COPYRIGHT>
 //! - Modifications copyright (c) 2024 dylni (<https://github.com/dylni>)<br>
-//!   <https://github.com/dylni/normpath/blob/master/COPYRIGHT>
+//!   <https://github.com/dylni/process_control/blob/master/COPYRIGHT>
 
 use std::io;
 use std::io::Read;

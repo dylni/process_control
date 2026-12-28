@@ -38,7 +38,7 @@ pub(super) use read::read2;
 macro_rules! assert_matches {
     ( $result:expr , $expected_result:pat ) => {{
         let result = $result;
-        #[allow(clippy::redundant_pattern_matching)]
+        #[expect(clippy::redundant_pattern_matching)]
         if !matches!(result, $expected_result) {
             panic!(
                 "assertion failed: `(left matches right)`

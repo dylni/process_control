@@ -37,7 +37,7 @@ struct MutexGuard<'a, T> {
 }
 
 impl<'a, T> MutexGuard<'a, T> {
-    #[cfg_attr(not(feature = "parking_lot"), allow(unused_variables))]
+    #[cfg_attr(not(feature = "parking_lot"), expect(unused_variables))]
     fn lock(mutex: &'a Mutex<T>, fair: bool) -> Self {
         let guard = mutex.lock();
         #[cfg(not(feature = "parking_lot"))]
@@ -66,7 +66,7 @@ impl<T> DerefMut for MutexGuard<'_, T> {
 
 impl<T> Drop for MutexGuard<'_, T> {
     fn drop(&mut self) {
-        #[cfg_attr(not(feature = "parking_lot"), allow(unused_variables))]
+        #[cfg_attr(not(feature = "parking_lot"), expect(unused_variables))]
         let guard = unsafe { ManuallyDrop::take(&mut self.guard) };
         #[cfg(feature = "parking_lot")]
         if self.fair {
